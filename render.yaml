@@ -9,7 +9,7 @@ services:
       - key: ENVIRONMENT
         value: production
       - key: CORS_ORIGINS
-        sync: false
+        value: https://in4-webapp.vercel.app
       - key: CORS_ORIGIN_REGEX
         value: 'https://.*\.vercel\.app'
       - key: DATABASE_URL
