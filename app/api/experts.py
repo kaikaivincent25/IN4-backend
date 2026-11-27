@@ -248,7 +248,11 @@ async def upload_verification_document(
         raise HTTPException(status_code=400, detail="The file content does not match its document type.")
     key = secrets.token_hex(24)
     _PRIVATE_DOCUMENTS.mkdir(parents=True, exist_ok=True)
-    (_PRIVATE_DOCUMENTS / key).write_bytes(content)
+    document_path = (_PRIVATE_DOCUMENTS / key).resolve()
+    private_root = _PRIVATE_DOCUMENTS.resolve()
+    if private_root not in document_path.parents:
+        raise HTTPException(status_code=500, detail="Could not prepare the verification document.")
+    document_path.write_bytes(content)
     document = VerificationDocument(
         expert_id=expert.id,
         original_name=Path(file.filename or "document").name[:255],
@@ -256,7 +260,12 @@ async def upload_verification_document(
         storage_key=key,
     )
     db.add(document)
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        document_path.unlink(missing_ok=True)
+        raise
     return {"status": "success", "document_id": document.id, "message": "Verification document uploaded."}
 
 
@@ -273,10 +282,18 @@ def download_verification_document(
     ))
     if document is None:
         raise HTTPException(status_code=404, detail="Verification document not found.")
-    path = _PRIVATE_DOCUMENTS / document.storage_key
+    path = (_PRIVATE_DOCUMENTS / document.storage_key).resolve()
+    private_root = _PRIVATE_DOCUMENTS.resolve()
+    if private_root not in path.parents:
+        raise HTTPException(status_code=404, detail="Verification document file is unavailable.")
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Verification document file is unavailable.")
-    return FileResponse(path, media_type=document.content_type, filename=document.original_name)
+    return FileResponse(
+        path,
+        media_type=document.content_type,
+        filename=document.original_name,
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.get("/{expert_id}/documents/")

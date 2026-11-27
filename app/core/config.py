@@ -5,6 +5,8 @@ from pydantic import SecretStr
 
 def _postgres_url_with_psycopg(url: str) -> str:
     """Use the PostgreSQL driver installed by requirements.txt."""
+    if url.startswith("postgresql+psycopg2://"):
+        return url.replace("postgresql+psycopg2://", "postgresql+psycopg://", 1)
     if url.startswith("postgresql://"):
         return url.replace("postgresql://", "postgresql+psycopg://", 1)
     return url
@@ -17,7 +19,7 @@ class Settings(BaseSettings):
     # Keep production origins explicit; a broad wildcard would allow any hosted
     # preview to make credentialed requests to the API.
     cors_origin_regex: str | None = None
-    database_url: str = "postgresql+psycopg2://postgres:postgres@localhost:5432/in4_db"
+    database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/in4_db"
     jwt_secret_key: SecretStr | None = None
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 60
