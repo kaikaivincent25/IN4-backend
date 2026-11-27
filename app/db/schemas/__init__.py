@@ -50,6 +50,7 @@ from app.db.schemas.experts import (
     ExpertRead,
     ExpertVerificationRequest,
     ExpertVerificationResponse,
+    ExpertVouchCreate,
 )
 from app.db.schemas.users import UserPublic, UserRead
 
@@ -88,6 +89,7 @@ __all__ = [
     "ExpertRead",
     "ExpertVerificationRequest",
     "ExpertVerificationResponse",
+    "ExpertVouchCreate",
     "LoginRequest",
     "MessageResponse",
     "PaginatedResponse",

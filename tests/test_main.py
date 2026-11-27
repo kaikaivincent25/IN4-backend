@@ -13,6 +13,15 @@ def test_health_check() -> None:
     assert response.json() == {"status": "ok"}
 
 
+def test_auth_responses_are_not_cacheable() -> None:
+    response = client.post("/api/auth/login/", json={"email": "unknown@example.com", "password": "wrong-password"})
+
+    assert response.status_code == 401
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["pragma"] == "no-cache"
+    assert response.headers["x-permitted-cross-domain-policies"] == "none"
+
+
 def test_frontend_origin_can_preflight_login() -> None:
     response = client.options(
         "/api/auth/login/",

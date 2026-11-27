@@ -32,6 +32,7 @@ from app.db.schemas.experts import (
     ExpertRead,
     ExpertVerificationRequest,
     ExpertVerificationResponse,
+    ExpertVouchCreate,
 )
 from app.db.schemas.auth import MessageResponse
 from app.db.session import get_db
@@ -316,7 +317,7 @@ def list_verification_documents(
 @router.post("/{expert_id}/vouches/", status_code=status.HTTP_201_CREATED)
 def vouch_for_expert(
     expert_id: int,
-    payload: dict,
+    payload: ExpertVouchCreate,
     user: CustomUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, str | int]:
@@ -325,10 +326,10 @@ def vouch_for_expert(
         raise HTTPException(status_code=404, detail="Professional profile not found.")
     if expert.user_id == user.id:
         raise HTTPException(status_code=400, detail="You cannot vouch for your own profile.")
-    relationship_type = str(payload.get("relationship_type", "")).strip()
-    note = str(payload.get("note", "")).strip() or None
-    if not relationship_type or len(relationship_type) > 80 or (note and len(note) > 500):
-        raise HTTPException(status_code=400, detail="Provide a relationship (up to 80 characters) and note (up to 500 characters).")
+    relationship_type = payload.relationship_type.strip()
+    note = payload.note.strip() if payload.note else None
+    if not relationship_type:
+        raise HTTPException(status_code=400, detail="Provide a relationship (up to 80 characters).")
     if db.scalar(select(ExpertVouch.id).where(ExpertVouch.expert_id == expert_id, ExpertVouch.vouched_by_id == user.id)):
         raise HTTPException(status_code=409, detail="You have already vouched for this professional.")
     vouch = ExpertVouch(expert_id=expert_id, vouched_by_id=user.id, relationship_type=relationship_type, note=note)

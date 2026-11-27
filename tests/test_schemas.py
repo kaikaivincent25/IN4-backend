@@ -8,9 +8,16 @@ from app.db.schemas import (
     DraftCreate,
     DraftSave,
     ExpertVerificationRequest,
+    ExpertVouchCreate,
     RegisterRequest,
     UserPublic,
 )
+from app.core.config import _postgres_url_with_psycopg
+
+
+def test_postgres_urls_use_the_installed_psycopg_driver() -> None:
+    assert _postgres_url_with_psycopg("postgresql://db.example/in4") == "postgresql+psycopg://db.example/in4"
+    assert _postgres_url_with_psycopg("postgresql+psycopg2://db.example/in4") == "postgresql+psycopg://db.example/in4"
 
 
 def test_registration_normalizes_email_and_validates_password() -> None:
@@ -71,6 +78,20 @@ def test_expert_rejection_requires_reason() -> None:
         status="rejected",
         rejection_reason="Credentials could not be verified",
     ).status == "rejected"
+
+
+def test_expert_vouch_request_rejects_unknown_or_oversized_fields() -> None:
+    request = ExpertVouchCreate(
+        relationship_type="Former colleague",
+        note="Worked together on a community project.",
+    )
+    assert request.relationship_type == "Former colleague"
+
+    with pytest.raises(ValidationError):
+        ExpertVouchCreate(relationship_type="A", unexpected="value")
+
+    with pytest.raises(ValidationError):
+        ExpertVouchCreate(relationship_type="A" * 81)
 
 
 def test_public_user_response_never_serializes_password_hash() -> None:

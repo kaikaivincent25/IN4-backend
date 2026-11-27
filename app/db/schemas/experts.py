@@ -42,6 +42,11 @@ class ExpertVerificationRequest(RequestSchema):
         return self
 
 
+class ExpertVouchCreate(RequestSchema):
+    relationship_type: str = Field(min_length=1, max_length=80)
+    note: str | None = Field(default=None, max_length=500)
+
+
 class ExpertApplicationResponse(ResponseSchema):
     status: Literal["success"] = "success"
     message: str
