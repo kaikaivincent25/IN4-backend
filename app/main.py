@@ -1,6 +1,7 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.articles import router as articles_router
 from app.api.auth import router as auth_router
@@ -10,10 +11,19 @@ from app.api.engagements import router as engagements_router
 from app.api.experts import router as experts_router
 from app.api.media import router as media_router
 from app.api.payments import router as payments_router
+from app.core.config import settings
 
 app = FastAPI(
     title="IN4 API",
     version="1.0.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 app.include_router(auth_router)
