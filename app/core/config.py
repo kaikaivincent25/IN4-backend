@@ -14,7 +14,9 @@ class Settings(BaseSettings):
     app_name: str = "In4-Backend"
     environment: str = "development"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,https://in4-webapp.vercel.app"
-    cors_origin_regex: str | None = r"https://.*\.vercel\.app"
+    # Keep production origins explicit; a broad wildcard would allow any hosted
+    # preview to make credentialed requests to the API.
+    cors_origin_regex: str | None = None
     database_url: str = "postgresql+psycopg2://postgres:postgres@localhost:5432/in4_db"
     jwt_secret_key: SecretStr | None = None
     jwt_algorithm: str = "HS256"

@@ -10,8 +10,6 @@ services:
         value: production
       - key: CORS_ORIGINS
         value: https://in4-webapp.vercel.app
-      - key: CORS_ORIGIN_REGEX
-        value: 'https://.*\.vercel\.app'
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET_KEY
