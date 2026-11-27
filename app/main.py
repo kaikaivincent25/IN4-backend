@@ -63,6 +63,19 @@ async def http_error_handler(request, exc: HTTPException) -> JSONResponse:
     )
 
 
+@app.exception_handler(Exception)
+async def unexpected_error_handler(request, exc: Exception) -> JSONResponse:
+    """Keep unexpected failures machine-readable without exposing internals."""
+    return JSONResponse(
+        status_code=500,
+        content={
+            "status": "error",
+            "message": "An unexpected server error occurred. Please try again.",
+            "errors": {},
+        },
+    )
+
+
 @app.get("/api/health/", tags=["health"])
 def health_check() -> dict[str, str]:
     return {"status": "ok"}
