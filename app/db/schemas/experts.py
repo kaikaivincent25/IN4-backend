@@ -122,8 +122,11 @@ class ExpertListItem(ResponseSchema):
     profession: str
     profession_display: str
     bio: str | None
+    expertise_areas: str | None = None
     organization: str | None
     location: str | None
+    languages: str | None = None
+    consultation_methods: str | None = None
     badge_tier: ExpertBadgeTier
     badge_display: str
     article_count: int = Field(ge=0)
