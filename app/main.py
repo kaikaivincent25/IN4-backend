@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -14,6 +16,9 @@ from app.api.experts import router as experts_router
 from app.api.media import router as media_router
 from app.api.payments import router as payments_router
 from app.core.config import settings
+
+
+logger = logging.getLogger("in4.api")
 
 app = FastAPI(
     title="IN4 API",
@@ -86,6 +91,7 @@ async def http_error_handler(request, exc: HTTPException) -> JSONResponse:
 @app.exception_handler(Exception)
 async def unexpected_error_handler(request, exc: Exception) -> JSONResponse:
     """Keep unexpected failures machine-readable without exposing internals."""
+    logger.exception("Unhandled API exception: %s %s", request.method, request.url.path)
     return JSONResponse(
         status_code=500,
         content={
