@@ -372,6 +372,44 @@ def update_my_expert_profile(
     )
 
 
+@router.get("/staff/applications/")
+def list_expert_applications(
+    _staff: CustomUser = Depends(get_staff_user),
+    db: Session = Depends(get_db),
+) -> dict[str, list[dict]]:
+    experts = db.scalars(
+        select(Expert)
+        .join(CustomUser, Expert.user_id == CustomUser.id)
+        .options(joinedload(Expert.user))
+        .where(Expert.status == ExpertStatus.PENDING.value)
+        .order_by(Expert.created_at.desc(), Expert.id.desc())
+    ).unique().all()
+    return {
+        "applications": [
+            {
+                "id": expert.id,
+                "user_id": expert.user_id,
+                "name": " ".join(
+                    part for part in (expert.user.first_name, expert.user.last_name) if part
+                ) or expert.user.email,
+                "email": expert.user.email,
+                "profession": expert.profession,
+                "license_number": expert.license_number,
+                "license_issuer": expert.license_issuer,
+                "bio": expert.bio,
+                "expertise_areas": expert.expertise_areas,
+                "organization": expert.organization,
+                "location": expert.location,
+                "languages": expert.languages,
+                "consultation_methods": expert.consultation_methods,
+                "status": expert.status,
+                "created_at": expert.created_at.isoformat(),
+            }
+            for expert in experts
+        ]
+    }
+
+
 @router.patch("/{expert_id}/verify/", response_model=ExpertVerificationResponse)
 def verify_expert(
     expert_id: int,

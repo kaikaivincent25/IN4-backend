@@ -15,7 +15,7 @@ def _postgres_url_with_psycopg(url: str) -> str:
 class Settings(BaseSettings):
     app_name: str = "In4-Backend"
     environment: str = "development"
-    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,https://in4-webapp.vercel.app"
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,https://in4-webapp.vercel.app,https://in4-web.vercel.app"
     # Keep production origins explicit; a broad wildcard would allow any hosted
     # preview to make credentialed requests to the API.
     cors_origin_regex: str | None = None
