@@ -1,6 +1,7 @@
 import base64
 import re
 from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -8,6 +9,10 @@ from pydantic import SecretStr
 
 from app.core.config import Settings
 from app.services import daraja
+
+
+def test_env_file_path_is_relative_to_backend_not_working_directory() -> None:
+    assert Settings.model_config["env_file"] == Path(__file__).resolve().parents[1] / ".env"
 
 
 def _sandbox_settings(

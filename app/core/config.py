@@ -1,6 +1,11 @@
 
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import AliasChoices, Field, SecretStr
+
+
+_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 
 def _postgres_url_with_psycopg(url: str) -> str:
@@ -55,7 +60,7 @@ class Settings(BaseSettings):
     expert_verification_fee_kes: int = 0
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=_ENV_FILE,
         env_file_encoding="utf-8",
         extra="ignore",
     )
