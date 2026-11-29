@@ -35,4 +35,4 @@ services:
       - key: DARAJA_CALLBACK_URL
         sync: false
       - key: EXPERT_VERIFICATION_FEE_KES
-        sync: false
+        value: 250
