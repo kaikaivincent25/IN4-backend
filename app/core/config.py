@@ -1,6 +1,6 @@
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import SecretStr
+from pydantic import AliasChoices, Field, SecretStr
 
 
 def _postgres_url_with_psycopg(url: str) -> str:
@@ -30,11 +30,28 @@ class Settings(BaseSettings):
     supabase_profile_bucket: str = "profile-image"
     supabase_article_bucket: str = "avatars_uploads"
     daraja_environment: str = "sandbox"
-    daraja_consumer_key: SecretStr | None = None
-    daraja_consumer_secret: SecretStr | None = None
-    daraja_shortcode: str | None = None
-    daraja_passkey: SecretStr | None = None
-    daraja_callback_url: str | None = None
+    daraja_consumer_key: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("MPESA_CONSUMER_KEY", "DARAJA_CONSUMER_KEY"),
+    )
+    daraja_consumer_secret: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("MPESA_CONSUMER_SECRET", "DARAJA_CONSUMER_SECRET"),
+    )
+    daraja_shortcode: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("MPESA_SHORTCODE", "DARAJA_SHORTCODE"),
+    )
+    daraja_passkey: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("MPESA_PASSKEY", "DARAJA_PASSKEY"),
+    )
+    daraja_callback_url: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("MPESA_CALLBACK_URL", "DARAJA_CALLBACK_URL"),
+    )
+    mpesa_base_url: str | None = None
+    mpesa_transaction_type: str = "CustomerPayBillOnline"
     expert_verification_fee_kes: int = 0
 
     model_config = SettingsConfigDict(

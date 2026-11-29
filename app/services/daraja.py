@@ -9,6 +9,12 @@ from pydantic import SecretStr
 
 from app.core.config import settings
 
+_DARAJA_BASE_URLS = {
+    "https://sandbox.safaricom.co.ke",
+    "https://api.safaricom.co.ke",
+}
+_TRANSACTION_TYPES = {"CustomerPayBillOnline", "CustomerBuyGoodsOnline"}
+
 
 class DarajaError(Exception):
     pass
@@ -20,10 +26,14 @@ class DarajaConfigurationError(DarajaError):
 
 def is_daraja_configured() -> bool:
     callback = urlparse(settings.daraja_callback_url or "")
+    try:
+        _api_base_url()
+    except DarajaConfigurationError:
+        return False
     return all(
         (
             settings.expert_verification_fee_kes > 0,
-            settings.daraja_environment in {"sandbox", "production"},
+            settings.mpesa_transaction_type in _TRANSACTION_TYPES,
             settings.daraja_consumer_key,
             settings.daraja_consumer_secret,
             settings.daraja_shortcode,
@@ -52,6 +62,13 @@ def _secret_value(secret: SecretStr | None) -> str:
 
 
 def _api_base_url() -> str:
+    if settings.mpesa_base_url:
+        base_url = settings.mpesa_base_url.rstrip("/")
+        if base_url not in _DARAJA_BASE_URLS:
+            raise DarajaConfigurationError(
+                "MPESA_BASE_URL must be a Safaricom sandbox or production URL."
+            )
+        return base_url
     if settings.daraja_environment not in {"sandbox", "production"}:
         raise DarajaConfigurationError("DARAJA_ENVIRONMENT must be sandbox or production.")
     if settings.daraja_environment == "production":
@@ -92,7 +109,7 @@ async def initiate_stk_push(phone_number: str, amount: int, expert_id: int) -> d
                 "BusinessShortCode": shortcode,
                 "Password": password,
                 "Timestamp": timestamp,
-                "TransactionType": "CustomerPayBillOnline",
+                "TransactionType": settings.mpesa_transaction_type,
                 "Amount": amount,
                 "PartyA": phone,
                 "PartyB": shortcode,
