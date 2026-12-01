@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -10,7 +11,10 @@ from app.core.security import (
     needs_password_rehash,
     verify_password,
     decode_token,
+    create_action_token,
+    decode_action_token,
 )
+from app.services.email import send_account_email
 from app.db.models.user import CustomUser
 from app.db.schemas.auth import (
     AuthResponse,
@@ -23,7 +27,11 @@ from app.db.schemas.auth import (
     TokenPair,
     TokenRefreshRequest,
     TokenRefreshResponse,
+    ForgotPasswordRequest,
+    ResetPasswordRequest,
+    EmailVerificationRequest,
 )
+from app.core.config import settings
 from app.db.schemas.users import UserPublic, UserRead
 from app.db.session import get_db
 
@@ -77,6 +85,13 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> AuthRes
             detail="An account with this email already exists.",
         ) from exc
     db.refresh(user)
+    verification_token = create_action_token(user.id, "verify-email", 60 * 24)
+    send_account_email(
+        user.email,
+        "Verify your IN4 email",
+        f"{settings.public_app_url.rstrip('/')}/verify-email?token={verification_token}",
+        "Verify your IN4 email address.",
+    )
     return _auth_response(user, "Registration successful.")
 
 
@@ -163,3 +178,74 @@ def change_password(
 @router.post("/logout/", response_model=MessageResponse)
 def logout(_: CustomUser = Depends(get_current_user)) -> MessageResponse:
     return MessageResponse(message="Logged out successfully.")
+
+
+@router.post("/forgot-password/", response_model=MessageResponse)
+def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)) -> MessageResponse:
+    user = db.scalar(
+        select(CustomUser).where(func.lower(CustomUser.email) == payload.email)
+    )
+    if user is not None and user.is_active:
+        token = create_action_token(
+            user.id,
+            "reset-password",
+            60,
+            fingerprint=user.password,
+        )
+        send_account_email(
+            user.email,
+            "Reset your IN4 password",
+            f"{settings.public_app_url.rstrip('/')}/reset-password?token={token}",
+            "Use this link to set a new IN4 password.",
+        )
+    return MessageResponse(
+        status="info",
+        message="If an account exists for that email, a password reset link has been sent.",
+    )
+
+
+@router.post("/reset-password/", response_model=MessageResponse)
+def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)) -> MessageResponse:
+    user_id = decode_action_token(payload.token, "reset-password")
+    user = db.get(CustomUser, user_id) if user_id is not None else None
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This password reset link is invalid or has expired.")
+
+    token_user_id = decode_action_token(payload.token, "reset-password", fingerprint=user.password)
+    if token_user_id != user.id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This password reset link has already been used.")
+
+    user.password = hash_password(payload.new_password)
+    db.commit()
+    return MessageResponse(message="Your password has been reset successfully.")
+
+
+@router.post("/verify-email/", response_model=MessageResponse)
+def verify_email(payload: EmailVerificationRequest, db: Session = Depends(get_db)) -> MessageResponse:
+    user_id = decode_action_token(payload.token, "verify-email")
+    user = db.get(CustomUser, user_id) if user_id is not None else None
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This email verification link is invalid or has expired.")
+    if user.is_email_verified:
+        return MessageResponse(status="info", message="This email address is already verified.")
+
+    user.is_email_verified = True
+    user.email_verified_at = datetime.now(timezone.utc)
+    db.commit()
+    return MessageResponse(message="Your email address has been verified.")
+
+
+@router.post("/verification-email/resend/", response_model=MessageResponse)
+def resend_verification_email(
+    user: CustomUser = Depends(get_current_user),
+) -> MessageResponse:
+    if user.is_email_verified:
+        return MessageResponse(status="info", message="Your email address is already verified.")
+    token = create_action_token(user.id, "verify-email", 60 * 24)
+    send_account_email(
+        user.email,
+        "Verify your IN4 email",
+        f"{settings.public_app_url.rstrip('/')}/verify-email?token={token}",
+        "Verify your IN4 email address.",
+    )
+    return MessageResponse(message="A verification email has been sent.")

@@ -4,6 +4,8 @@ import pytest
 from pydantic import ValidationError
 
 from app.db.schemas import (
+    ForgotPasswordRequest,
+    ResetPasswordRequest,
     ArticleList,
     DraftCreate,
     DraftSave,
@@ -52,6 +54,20 @@ def test_registration_rejects_mismatched_passwords() -> None:
             password_confirm="different-horse-2",
             first_name="Ari",
             last_name="Example",
+        )
+
+
+def test_forgot_password_normalizes_email() -> None:
+    request = ForgotPasswordRequest(email="USER@example.com")
+    assert request.email == "user@example.com"
+
+
+def test_reset_password_requires_matching_passwords() -> None:
+    with pytest.raises(ValidationError):
+        ResetPasswordRequest(
+            token="signed-token",
+            new_password="correct-horse-1",
+            new_password_confirm="different-horse-2",
         )
 
 

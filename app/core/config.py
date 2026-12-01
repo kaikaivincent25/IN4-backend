@@ -58,6 +58,13 @@ class Settings(BaseSettings):
     mpesa_base_url: str | None = None
     mpesa_transaction_type: str = "CustomerPayBillOnline"
     expert_verification_fee_kes: int = 0
+    public_app_url: str = "http://localhost:5173"
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_from_email: str = "no-reply@in4.example"
+    smtp_use_tls: bool = True
 
     model_config = SettingsConfigDict(
         env_file=_ENV_FILE,

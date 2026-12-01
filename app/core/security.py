@@ -84,3 +84,35 @@ def decode_token(token: str, expected_type: str) -> int | None:
     if payload.get("token_type") != expected_type or not isinstance(user_id, int):
         return None
     return user_id
+
+
+def create_action_token(user_id: int, action: str, expires_minutes: int, fingerprint: str = "") -> str:
+    now = datetime.now(timezone.utc)
+    return jwt.encode(
+        {
+            "user_id": user_id,
+            "action": action,
+            "fingerprint": fingerprint,
+            "iat": now,
+            "exp": now + timedelta(minutes=expires_minutes),
+        },
+        _signing_key(),
+        algorithm=settings.jwt_algorithm,
+    )
+
+
+def decode_action_token(token: str, expected_action: str, fingerprint: str | None = None) -> int | None:
+    try:
+        payload = jwt.decode(
+            token,
+            _signing_key(),
+            algorithms=[settings.jwt_algorithm],
+        )
+    except (JWTError, RuntimeError):
+        return None
+    user_id = payload.get("user_id")
+    if payload.get("action") != expected_action or not isinstance(user_id, int):
+        return None
+    if fingerprint is not None and payload.get("fingerprint") != fingerprint:
+        return None
+    return user_id

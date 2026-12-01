@@ -96,3 +96,35 @@ class ChangePasswordRequest(RequestSchema):
 class MessageResponse(ResponseSchema):
     status: Literal["success", "info"] = "success"
     message: str
+
+
+class ForgotPasswordRequest(RequestSchema):
+    email: EmailStr
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> str:
+        return str(value).strip().lower()
+
+
+class ResetPasswordRequest(RequestSchema):
+    token: str = Field(min_length=1)
+    new_password: str = Field(min_length=8)
+    new_password_confirm: str = Field(min_length=8)
+
+    @field_validator("new_password")
+    @classmethod
+    def reject_uniform_passwords(cls, value: str) -> str:
+        if value.isnumeric() or value.isalpha():
+            raise ValueError("Password cannot be entirely numeric or alphabetic.")
+        return value
+
+    @model_validator(mode="after")
+    def passwords_match(self) -> "ResetPasswordRequest":
+        if self.new_password != self.new_password_confirm:
+            raise ValueError("Passwords do not match.")
+        return self
+
+
+class EmailVerificationRequest(RequestSchema):
+    token: str = Field(min_length=1)
