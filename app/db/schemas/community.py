@@ -53,6 +53,7 @@ class MessageRead(ResponseSchema):
     sender_name: str
     content: str
     created_at: datetime
+    read_at: datetime | None = None
 
 
 class ConversationRead(ResponseSchema):
@@ -70,8 +71,13 @@ class ConversationRead(ResponseSchema):
     last_message_at: datetime | None
     updated_at: datetime
     article_category_name: str | None = None
+    unread_count: int = Field(default=0, ge=0)
 
 
 class ConversationMessages(ResponseSchema):
     conversation: ConversationRead
     messages: list[MessageRead]
+
+
+class UnreadSummary(ResponseSchema):
+    unread_count: int = Field(ge=0)

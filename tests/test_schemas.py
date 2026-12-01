@@ -12,6 +12,8 @@ from app.db.schemas import (
     ExpertVerificationRequest,
     ExpertVouchCreate,
     RegisterRequest,
+    RecommendationsResponse,
+    TopicPreferencesRequest,
     UserPublic,
 )
 from app.core.config import _postgres_url_with_psycopg
@@ -122,6 +124,14 @@ def test_public_user_response_never_serializes_password_hash() -> None:
     )
 
     assert "password" not in user.model_dump()
+
+
+def test_topic_preferences_accept_only_a_bounded_slug_list() -> None:
+    request = TopicPreferencesRequest(category_slugs=["health", "legal"])
+    assert request.category_slugs == ["health", "legal"]
+
+    with pytest.raises(ValidationError):
+        TopicPreferencesRequest(category_slugs=["topic"] * 21)
 
 
 def test_article_list_validates_contract_shape() -> None:

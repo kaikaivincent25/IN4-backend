@@ -170,3 +170,54 @@ class ExpertVerificationResponse(ResponseSchema):
     status: Literal["success"] = "success"
     message: str
     expert: ExpertRead
+
+
+class AvailabilityCreate(RequestSchema):
+    weekday: int = Field(ge=0, le=6)
+    start_time: str = Field(pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+    end_time: str = Field(pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+    duration_minutes: int = Field(default=30, ge=15, le=240)
+    timezone: str = Field(default="Africa/Nairobi", max_length=64)
+
+    @model_validator(mode="after")
+    def time_range_is_valid(self) -> "AvailabilityCreate":
+        start_hour, start_minute = map(int, self.start_time.split(":"))
+        end_hour, end_minute = map(int, self.end_time.split(":"))
+        if end_hour * 60 + end_minute <= start_hour * 60 + start_minute:
+            raise ValueError("end_time must be later than start_time.")
+        return self
+
+
+class AvailabilityRead(ResponseSchema):
+    id: int
+    weekday: int = Field(ge=0, le=6)
+    start_time: str
+    end_time: str
+    duration_minutes: int
+    timezone: str
+    is_active: bool
+
+
+class ConsultationCreate(RequestSchema):
+    expert_id: int = Field(gt=0)
+    starts_at: datetime
+    duration_minutes: int = Field(default=30, ge=15, le=240)
+    consultation_method: str = Field(min_length=1, max_length=80)
+    topic: str = Field(min_length=3, max_length=200)
+    notes: str | None = Field(default=None, max_length=3000)
+
+
+class ConsultationRead(ResponseSchema):
+    id: int
+    expert_id: int
+    expert_name: str
+    requester_id: int
+    requester_name: str
+    starts_at: datetime
+    duration_minutes: int
+    consultation_method: str
+    topic: str
+    notes: str | None
+    status: Literal["pending", "confirmed", "declined", "cancelled", "completed"]
+    expert_note: str | None
+    created_at: datetime

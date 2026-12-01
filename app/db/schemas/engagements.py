@@ -52,3 +52,53 @@ class ArticleStatsRead(ResponseSchema):
     engagement_score: int = Field(ge=0)
     created_at: datetime
     updated_at: datetime
+
+
+class TopicPreferencesRequest(RequestSchema):
+    category_slugs: list[str] = Field(default_factory=list, max_length=20)
+
+
+class TopicPreferencesResponse(ResponseSchema):
+    category_slugs: list[str]
+
+
+class RecommendationsResponse(ResponseSchema):
+    headline: str
+    reason: str
+    results: list[ArticleList]
+
+
+class ReadingCollectionCreate(RequestSchema):
+    name: str = Field(min_length=1, max_length=80)
+    description: str | None = Field(default=None, max_length=500)
+
+
+class CollectionArticleRequest(RequestSchema):
+    article_id: int = Field(gt=0)
+
+
+class ReadingProgressRequest(RequestSchema):
+    article_id: int = Field(gt=0)
+    progress_percent: int = Field(ge=0, le=100)
+
+
+class CollectionArticleRead(ResponseSchema):
+    id: int
+    article: ArticleList
+    added_at: datetime
+
+
+class ReadingCollectionRead(ResponseSchema):
+    id: int
+    name: str
+    description: str | None
+    article_count: int = Field(ge=0)
+    created_at: datetime
+    updated_at: datetime
+
+
+class ReadingProgressRead(ResponseSchema):
+    article_id: int
+    progress_percent: int = Field(ge=0, le=100)
+    completed: bool
+    updated_at: datetime

@@ -7,6 +7,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select
+from datetime import timedelta
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.api.articles import _article_list
@@ -16,7 +17,7 @@ from app.core.dependencies import (
     get_verified_provider,
 )
 from app.db.models.article import Article, ArticleStatus
-from app.db.models.expert import Expert, ExpertBadgeTier, ExpertStatus
+from app.db.models.expert import ConsultationRequest, ConsultationStatus, Expert, ExpertAvailability, ExpertBadgeTier, ExpertStatus
 from app.db.models.user import CustomUser
 from app.db.models.verification import ExpertVouch, VerificationDocument
 from app.db.schemas.common import PaginatedResponse
@@ -33,6 +34,10 @@ from app.db.schemas.experts import (
     ExpertVerificationRequest,
     ExpertVerificationResponse,
     ExpertVouchCreate,
+    AvailabilityCreate,
+    AvailabilityRead,
+    ConsultationCreate,
+    ConsultationRead,
 )
 from app.db.schemas.auth import MessageResponse
 from app.db.session import get_db
@@ -350,6 +355,201 @@ def get_my_expert_profile(
     if expert is None:
         raise HTTPException(status_code=404, detail="Expert profile not found.")
     return ExpertProfileResponse(expert=_expert_read(expert))
+
+
+def _consultation_read(request: ConsultationRequest) -> ConsultationRead:
+    expert_name = " ".join(part for part in (request.expert.user.first_name, request.expert.user.last_name) if part) or request.expert.user.email
+    requester_name = " ".join(part for part in (request.requester.first_name, request.requester.last_name) if part) or request.requester.email
+    return ConsultationRead(
+        id=request.id,
+        expert_id=request.expert_id,
+        expert_name=expert_name,
+        requester_id=request.requester_id,
+        requester_name=requester_name,
+        starts_at=request.starts_at,
+        duration_minutes=request.duration_minutes,
+        consultation_method=request.consultation_method,
+        topic=request.topic,
+        notes=request.notes,
+        status=request.status,
+        expert_note=request.expert_note,
+        created_at=request.created_at,
+    )
+
+
+@router.get("/{slug}/availability/", response_model=list[AvailabilityRead])
+def public_availability(slug: str, db: Session = Depends(get_db)) -> list[AvailabilityRead]:
+    expert = db.scalar(select(Expert).where(Expert.slug == slug, Expert.status == ExpertStatus.VERIFIED.value))
+    if expert is None:
+        raise HTTPException(status_code=404, detail="Expert not found.")
+    rows = db.scalars(
+        select(ExpertAvailability)
+        .where(ExpertAvailability.expert_id == expert.id, ExpertAvailability.is_active.is_(True))
+        .order_by(ExpertAvailability.weekday, ExpertAvailability.start_time)
+    ).all()
+    return [AvailabilityRead.model_validate(row) for row in rows]
+
+
+@router.get("/me/availability/", response_model=list[AvailabilityRead])
+def get_my_availability(
+    user: CustomUser = Depends(get_verified_provider),
+    db: Session = Depends(get_db),
+) -> list[AvailabilityRead]:
+    expert = db.scalar(select(Expert).where(Expert.user_id == user.id))
+    rows = db.scalars(
+        select(ExpertAvailability)
+        .where(ExpertAvailability.expert_id == expert.id)
+        .order_by(ExpertAvailability.weekday, ExpertAvailability.start_time)
+    ).all()
+    return [AvailabilityRead.model_validate(row) for row in rows]
+
+
+@router.post("/me/availability/", response_model=AvailabilityRead, status_code=status.HTTP_201_CREATED)
+def add_my_availability(
+    payload: AvailabilityCreate,
+    user: CustomUser = Depends(get_verified_provider),
+    db: Session = Depends(get_db),
+) -> AvailabilityRead:
+    expert = db.scalar(select(Expert).where(Expert.user_id == user.id))
+    if db.scalar(
+        select(ExpertAvailability.id).where(
+            ExpertAvailability.expert_id == expert.id,
+            ExpertAvailability.weekday == payload.weekday,
+            ExpertAvailability.start_time == payload.start_time,
+            ExpertAvailability.end_time == payload.end_time,
+        )
+    ):
+        raise HTTPException(status_code=409, detail="This availability window already exists.")
+    row = ExpertAvailability(
+        expert_id=expert.id,
+        weekday=payload.weekday,
+        start_time=payload.start_time,
+        end_time=payload.end_time,
+        duration_minutes=payload.duration_minutes,
+        timezone=payload.timezone,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return AvailabilityRead.model_validate(row)
+
+
+@router.delete("/me/availability/{availability_id}/", response_model=dict)
+def delete_my_availability(
+    availability_id: int,
+    user: CustomUser = Depends(get_verified_provider),
+    db: Session = Depends(get_db),
+) -> dict:
+    expert = db.scalar(select(Expert).where(Expert.user_id == user.id))
+    row = db.scalar(select(ExpertAvailability).where(ExpertAvailability.id == availability_id, ExpertAvailability.expert_id == expert.id))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Availability window not found.")
+    db.delete(row)
+    db.commit()
+    return {"status": "success", "message": "Availability window removed."}
+
+
+@router.post("/consultations/", response_model=ConsultationRead, status_code=status.HTTP_201_CREATED)
+def create_consultation(
+    payload: ConsultationCreate,
+    user: CustomUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ConsultationRead:
+    expert = db.get(Expert, payload.expert_id)
+    if expert is None or expert.status != ExpertStatus.VERIFIED.value:
+        raise HTTPException(status_code=404, detail="Verified expert not found.")
+    if expert.user_id == user.id:
+        raise HTTPException(status_code=400, detail="You cannot request a consultation with yourself.")
+    starts_at = payload.starts_at
+    if starts_at.tzinfo is None:
+        starts_at = starts_at.replace(tzinfo=timezone.utc)
+    if starts_at <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=400, detail="Consultation time must be in the future.")
+    ends_at = starts_at + timedelta(minutes=payload.duration_minutes)
+    overlapping = db.scalars(
+        select(ConsultationRequest).where(
+            ConsultationRequest.expert_id == expert.id,
+            ConsultationRequest.status.in_(["pending", "confirmed"]),
+            ConsultationRequest.starts_at < ends_at,
+        )
+    ).all()
+    for existing in overlapping:
+        existing_end = existing.starts_at + timedelta(minutes=existing.duration_minutes)
+        if existing_end > starts_at:
+            raise HTTPException(status_code=409, detail="This time overlaps an existing consultation request.")
+    request = ConsultationRequest(
+        expert_id=expert.id,
+        requester_id=user.id,
+        starts_at=starts_at,
+        duration_minutes=payload.duration_minutes,
+        consultation_method=payload.consultation_method.strip(),
+        topic=payload.topic.strip(),
+        notes=payload.notes.strip() if payload.notes else None,
+        status=ConsultationStatus.PENDING.value,
+    )
+    db.add(request)
+    db.commit()
+    db.refresh(request)
+    request.expert = expert
+    request.requester = user
+    return _consultation_read(request)
+
+
+@router.get("/consultations/me/", response_model=list[ConsultationRead])
+def my_consultations(
+    user: CustomUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ConsultationRead]:
+    expert = db.scalar(select(Expert).where(Expert.user_id == user.id))
+    if expert is None:
+        filters = ConsultationRequest.requester_id == user.id
+    else:
+        filters = or_(ConsultationRequest.requester_id == user.id, ConsultationRequest.expert_id == expert.id)
+    rows = db.scalars(
+        select(ConsultationRequest)
+        .options(joinedload(ConsultationRequest.expert).joinedload(Expert.user), joinedload(ConsultationRequest.requester))
+        .where(filters)
+        .order_by(ConsultationRequest.starts_at.desc())
+    ).unique().all()
+    return [_consultation_read(row) for row in rows]
+
+
+@router.patch("/consultations/{request_id}/{action}/", response_model=ConsultationRead)
+def update_consultation_status(
+    request_id: int,
+    action: str,
+    expert_note: str | None = None,
+    user: CustomUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ConsultationRead:
+    if action not in {"confirm", "decline", "cancel", "complete"}:
+        raise HTTPException(status_code=400, detail="Invalid consultation action.")
+    request = db.scalar(
+        select(ConsultationRequest)
+        .options(joinedload(ConsultationRequest.expert).joinedload(Expert.user), joinedload(ConsultationRequest.requester))
+        .where(ConsultationRequest.id == request_id)
+    )
+    if request is None:
+        raise HTTPException(status_code=404, detail="Consultation request not found.")
+    expert = db.get(Expert, request.expert_id)
+    is_expert = expert is not None and expert.user_id == user.id
+    is_requester = request.requester_id == user.id
+    if action in {"confirm", "decline"} and not is_expert:
+        raise HTTPException(status_code=403, detail="Only the expert can confirm or decline this request.")
+    if action in {"cancel", "complete"} and not (is_expert or is_requester):
+        raise HTTPException(status_code=403, detail="You cannot update this consultation request.")
+    next_status = {
+        "confirm": ConsultationStatus.CONFIRMED.value,
+        "decline": ConsultationStatus.DECLINED.value,
+        "cancel": ConsultationStatus.CANCELLED.value,
+        "complete": ConsultationStatus.COMPLETED.value,
+    }[action]
+    request.status = next_status
+    if expert_note is not None:
+        request.expert_note = expert_note.strip() or None
+    db.commit()
+    db.refresh(request)
+    return _consultation_read(request)
 
 
 @router.put("/me/", response_model=ExpertProfileUpdateResponse)

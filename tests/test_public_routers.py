@@ -8,6 +8,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.db.models import Article, Category, CategoryTemplate, CustomUser, Expert
+from app.db.models.expert import ExpertAvailability
+from app.db.models.community import Conversation, ConversationMessage
+from app.core.security import create_token
+from sqlalchemy import select
 from app.db.session import Base, get_db
 from app.main import app
 
@@ -167,3 +171,80 @@ def test_article_detail_does_not_expose_unpublished_articles(client: TestClient)
 
     assert response.status_code == 404
     assert response.json()["message"] == "Article not found."
+
+
+def test_conversation_unread_count_and_opening_thread_marks_messages_read(client: TestClient) -> None:
+    override = app.dependency_overrides[get_db]
+    with next(override()) as db:
+        reader = CustomUser(
+            email="reader@example.com",
+            password="unused-test-hash",
+            first_name="Rae",
+            last_name="Reader",
+            is_consumer=True,
+        )
+        db.add(reader)
+        db.flush()
+        expert = db.scalar(select(CustomUser).where(CustomUser.email == "expert@example.com"))
+        article = db.scalar(select(Article).where(Article.slug == "published-article"))
+        assert expert is not None
+        assert article is not None
+        conversation = Conversation(
+            article_id=article.id,
+            reader_id=reader.id,
+            expert_id=expert.id,
+        )
+        db.add(conversation)
+        db.flush()
+        db.add(ConversationMessage(
+            conversation_id=conversation.id,
+            sender_id=expert.id,
+            content="Welcome to our conversation.",
+        ))
+        db.commit()
+        conversation_id = conversation.id
+        reader_id = reader.id
+
+    headers = {"Authorization": f"Bearer {create_token(reader_id, 'access')}"}
+    summary = client.get("/api/community/conversations/unread-summary/", headers=headers)
+    assert summary.status_code == 200
+    assert summary.json()["unread_count"] == 1
+
+    listing = client.get("/api/community/conversations/", headers=headers)
+    assert listing.status_code == 200
+    assert listing.json()[0]["unread_count"] == 1
+
+    thread = client.get(f"/api/community/conversations/{conversation_id}/messages/", headers=headers)
+    assert thread.status_code == 200
+    assert thread.json()["conversation"]["unread_count"] == 0
+    assert thread.json()["messages"][0]["read_at"] is not None
+
+
+def test_public_expert_availability_returns_active_windows(client: TestClient) -> None:
+    override = app.dependency_overrides[get_db]
+    with next(override()) as db:
+        expert = db.scalar(select(Expert).where(Expert.slug == "ari-example"))
+        assert expert is not None
+        db.add(ExpertAvailability(
+            expert_id=expert.id,
+            weekday=1,
+            start_time="09:00",
+            end_time="17:00",
+            duration_minutes=30,
+            timezone="Africa/Nairobi",
+            is_active=True,
+        ))
+        db.commit()
+
+    response = client.get("/api/experts/ari-example/availability/")
+
+    assert response.status_code == 200
+    assert response.json() == [{
+        "id": response.json()[0]["id"],
+        "weekday": 1,
+        "start_time": "09:00",
+        "end_time": "17:00",
+        "duration_minutes": 30,
+        "timezone": "Africa/Nairobi",
+        "is_active": True,
+    }]

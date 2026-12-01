@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -20,6 +20,7 @@ from app.db.schemas.community import (
     ConversationCreate,
     ConversationMessages,
     ConversationRead,
+    UnreadSummary,
     MessageCreate,
     MessageRead,
 )
@@ -204,6 +205,13 @@ def _conversation_read(conversation: Conversation, current_user_id: int, db: Ses
         .order_by(ConversationMessage.created_at.desc(), ConversationMessage.id.desc())
         .limit(1)
     )
+    unread_count = db.scalar(
+        select(func.count(ConversationMessage.id)).where(
+            ConversationMessage.conversation_id == conversation.id,
+            ConversationMessage.sender_id != current_user_id,
+            ConversationMessage.read_at.is_(None),
+        )
+    ) or 0
     return ConversationRead(
         id=conversation.id,
         article_id=conversation.article_id,
@@ -219,6 +227,7 @@ def _conversation_read(conversation: Conversation, current_user_id: int, db: Ses
         last_message_at=last.created_at if last else None,
         updated_at=conversation.updated_at,
         article_category_name=conversation.article.category.name if conversation.article.category else None,
+        unread_count=unread_count,
     )
 
 
@@ -230,6 +239,7 @@ def _message_read(message: ConversationMessage) -> MessageRead:
         sender_name=_display_name(message.sender),
         content=message.content,
         created_at=message.created_at,
+        read_at=message.read_at,
     )
 
 
@@ -388,6 +398,16 @@ def list_messages(
     db: Session = Depends(get_db),
 ) -> ConversationMessages:
     conversation = _get_participant_conversation(db, conversation_id, user.id)
+    db.execute(
+        update(ConversationMessage)
+        .where(
+            ConversationMessage.conversation_id == conversation.id,
+            ConversationMessage.sender_id != user.id,
+            ConversationMessage.read_at.is_(None),
+        )
+        .values(read_at=datetime.now(timezone.utc))
+    )
+    db.commit()
     messages = db.scalars(
         select(ConversationMessage)
         .options(joinedload(ConversationMessage.sender))
@@ -420,3 +440,20 @@ def send_message(
     db.refresh(message)
     message.sender = user
     return _message_read(message)
+
+
+@router.get("/conversations/unread-summary/", response_model=UnreadSummary)
+def unread_summary(
+    user: CustomUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UnreadSummary:
+    unread_count = db.scalar(
+        select(func.count(ConversationMessage.id))
+        .join(Conversation, Conversation.id == ConversationMessage.conversation_id)
+        .where(
+            or_(Conversation.reader_id == user.id, Conversation.expert_id == user.id),
+            ConversationMessage.sender_id != user.id,
+            ConversationMessage.read_at.is_(None),
+        )
+    ) or 0
+    return UnreadSummary(unread_count=unread_count)
