@@ -182,6 +182,9 @@ class ArticleRevisionRead(ResponseSchema):
     previous_featured_image: str | None
     created_at: datetime
     reviewed_at: datetime | None
+    assigned_reviewer_id: int | None = None
+    assigned_reviewer_name: str | None = None
+    assigned_at: datetime | None = None
 
 
 class ArticleRevisionResponse(ResponseSchema):

@@ -171,6 +171,12 @@ def _draft_detail(draft: ArticleDraft) -> DraftDetail:
 
 
 def _revision_read(revision: ArticleRevision) -> ArticleRevisionRead:
+    assigned_name = None
+    if revision.assigned_reviewer_id is not None:
+        assigned_name = (
+            " ".join(part for part in (revision.assigned_reviewer.first_name, revision.assigned_reviewer.last_name) if part)
+            or revision.assigned_reviewer.email
+        )
     return ArticleRevisionRead(
         id=revision.id,
         article_id=revision.article_id,
@@ -197,6 +203,9 @@ def _revision_read(revision: ArticleRevision) -> ArticleRevisionRead:
         previous_featured_image=revision.previous_featured_image,
         created_at=revision.created_at,
         reviewed_at=revision.reviewed_at,
+        assigned_reviewer_id=revision.assigned_reviewer_id,
+        assigned_reviewer_name=assigned_name,
+        assigned_at=revision.assigned_at,
     )
 
 
@@ -636,7 +645,11 @@ def list_my_article_revisions(
     count = db.scalar(select(func.count(ArticleRevision.id)).where(*filters)) or 0
     rows = db.scalars(
         select(ArticleRevision)
-        .options(joinedload(ArticleRevision.article), joinedload(ArticleRevision.author))
+        .options(
+            joinedload(ArticleRevision.article),
+            joinedload(ArticleRevision.author),
+            joinedload(ArticleRevision.assigned_reviewer),
+        )
         .where(*filters)
         .order_by(ArticleRevision.created_at.desc(), ArticleRevision.id.desc())
         .offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE)
@@ -647,6 +660,50 @@ def list_my_article_revisions(
         previous=str(request.url.include_query_params(page=page - 1)) if page > 1 and count else None,
         results=[_revision_read(row) for row in rows],
     )
+
+
+@router.get("/revisions/editorial-summary/")
+def editorial_summary(
+    _staff: CustomUser = Depends(get_staff_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    pending = db.scalar(
+        select(func.count(ArticleRevision.id)).where(
+            ArticleRevision.status == ArticleRevisionStatus.PENDING.value
+        )
+    ) or 0
+    assigned = db.scalar(
+        select(func.count(ArticleRevision.id)).where(
+            ArticleRevision.status == ArticleRevisionStatus.PENDING.value,
+            ArticleRevision.assigned_reviewer_id.is_not(None),
+        )
+    ) or 0
+    approved = db.scalar(
+        select(func.count(ArticleRevision.id)).where(
+            ArticleRevision.status == ArticleRevisionStatus.APPROVED.value
+        )
+    ) or 0
+    rejected = db.scalar(
+        select(func.count(ArticleRevision.id)).where(
+            ArticleRevision.status == ArticleRevisionStatus.REJECTED.value
+        )
+    ) or 0
+    oldest_pending = db.scalar(
+        select(ArticleRevision.created_at)
+        .where(ArticleRevision.status == ArticleRevisionStatus.PENDING.value)
+        .order_by(ArticleRevision.created_at.asc())
+        .limit(1)
+    )
+    age_hours = 0
+    if oldest_pending is not None:
+        age_hours = max(0, int((datetime.now(timezone.utc) - oldest_pending).total_seconds() // 3600))
+    return {
+        "pending": pending,
+        "assigned": assigned,
+        "approved": approved,
+        "rejected": rejected,
+        "oldest_pending_hours": age_hours,
+    }
 
 
 @router.get("/revisions/review-queue/", response_model=PaginatedResponse[ArticleRevisionRead])
@@ -670,6 +727,38 @@ def list_article_review_queue(
         next=str(request.url.include_query_params(page=page + 1)) if page * PAGE_SIZE < count else None,
         previous=str(request.url.include_query_params(page=page - 1)) if page > 1 and count else None,
         results=[_revision_read(row) for row in rows],
+    )
+
+
+@router.patch("/revisions/{revision_id}/assign/", response_model=ArticleRevisionResponse)
+def assign_article_revision(
+    revision_id: int,
+    staff: CustomUser = Depends(get_staff_user),
+    db: Session = Depends(get_db),
+) -> ArticleRevisionResponse:
+    revision = db.scalar(
+        select(ArticleRevision)
+        .options(
+            joinedload(ArticleRevision.article),
+            joinedload(ArticleRevision.author),
+            joinedload(ArticleRevision.assigned_reviewer),
+        )
+        .where(ArticleRevision.id == revision_id)
+        .with_for_update()
+    )
+    if revision is None:
+        raise HTTPException(status_code=404, detail="Article revision not found.")
+    if revision.status != ArticleRevisionStatus.PENDING.value:
+        raise HTTPException(status_code=409, detail="Only pending revisions can be assigned.")
+    if revision.author_id == staff.id:
+        raise HTTPException(status_code=403, detail="You cannot assign your own revision.")
+    revision.assigned_reviewer_id = staff.id
+    revision.assigned_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(revision)
+    return ArticleRevisionResponse(
+        message="Revision assigned to you.",
+        revision=_revision_read(revision),
     )
 
 
