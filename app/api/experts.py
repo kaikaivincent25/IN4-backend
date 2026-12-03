@@ -377,19 +377,6 @@ def _consultation_read(request: ConsultationRequest) -> ConsultationRead:
     )
 
 
-@router.get("/{slug}/availability/", response_model=list[AvailabilityRead])
-def public_availability(slug: str, db: Session = Depends(get_db)) -> list[AvailabilityRead]:
-    expert = db.scalar(select(Expert).where(Expert.slug == slug, Expert.status == ExpertStatus.VERIFIED.value))
-    if expert is None:
-        raise HTTPException(status_code=404, detail="Expert not found.")
-    rows = db.scalars(
-        select(ExpertAvailability)
-        .where(ExpertAvailability.expert_id == expert.id, ExpertAvailability.is_active.is_(True))
-        .order_by(ExpertAvailability.weekday, ExpertAvailability.start_time)
-    ).all()
-    return [AvailabilityRead.model_validate(row) for row in rows]
-
-
 @router.get("/me/availability/", response_model=list[AvailabilityRead])
 def get_my_availability(
     user: CustomUser = Depends(get_verified_provider),
@@ -399,6 +386,19 @@ def get_my_availability(
     rows = db.scalars(
         select(ExpertAvailability)
         .where(ExpertAvailability.expert_id == expert.id)
+        .order_by(ExpertAvailability.weekday, ExpertAvailability.start_time)
+    ).all()
+    return [AvailabilityRead.model_validate(row) for row in rows]
+
+
+@router.get("/{slug}/availability/", response_model=list[AvailabilityRead])
+def public_availability(slug: str, db: Session = Depends(get_db)) -> list[AvailabilityRead]:
+    expert = db.scalar(select(Expert).where(Expert.slug == slug, Expert.status == ExpertStatus.VERIFIED.value))
+    if expert is None:
+        raise HTTPException(status_code=404, detail="Expert not found.")
+    rows = db.scalars(
+        select(ExpertAvailability)
+        .where(ExpertAvailability.expert_id == expert.id, ExpertAvailability.is_active.is_(True))
         .order_by(ExpertAvailability.weekday, ExpertAvailability.start_time)
     ).all()
     return [AvailabilityRead.model_validate(row) for row in rows]

@@ -248,3 +248,21 @@ def test_public_expert_availability_returns_active_windows(client: TestClient) -
         "timezone": "Africa/Nairobi",
         "is_active": True,
     }]
+
+
+def test_expert_can_get_own_availability_without_slug_route_collision(
+    client: TestClient,
+) -> None:
+    override = app.dependency_overrides[get_db]
+    with next(override()) as db:
+        expert = db.scalar(select(CustomUser).where(CustomUser.email == "expert@example.com"))
+        assert expert is not None
+        token = create_token(expert.id, "access")
+
+    response = client.get(
+        "/api/experts/me/availability/",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == []
